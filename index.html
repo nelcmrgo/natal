@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InfoNatal - Seu Guia de Festas</title>
+    <!-- Carrega o Tailwind CSS para estilização rápida e responsiva -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Configuração de fontes e cores do Tailwind para o tema natalino -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'natal-vermelho': '#B82E37', // Vermelho Escuro Festivo
+                        'natal-verde': '#155737',    // Verde Escuro Clássico
+                        'natal-ouro': '#FFD700',     // Ouro/Amarelo Dourado
+                        'natal-claro': '#F3F4F6',    // Cinza Claro
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Georgia', 'serif'],
+                    },
+                    keyframes: {
+                        slideIn: {
+                            '0%': { transform: 'translateY(10px)', opacity: '0' },
+                            '100%': { transform: 'translateY(0)', opacity: '1' },
+                        }
+                    },
+                    animation: {
+                        slideIn: 'slideIn 0.5s ease-out',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos globais para a página */
+        body {
+            background-color: #F8F8F8;
+            font-family: 'Inter', sans-serif;
+        }
+        .header-bg {
+            background-color: var(--natal-vermelho);
+            background-image: linear-gradient(135deg, #B82E37 0%, #E35E5E 100%);
+        }
+        .nav-button {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- CABEÇALHO DA APLICAÇÃO -->
+    <header class="header-bg shadow-lg">
+        <div class="container mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-center">
+            <h1 id="app-title" class="text-3xl font-bold text-natal-ouro transition duration-300 hover:scale-105 cursor-pointer" onclick="navigateTo('menu')">
+                <span class="font-serif">Info</span>Natal
+            </h1>
+            <!-- Menu de navegação (visível em telas maiores e como parte da navegação SPA) -->
+            <nav class="mt-4 sm:mt-0 space-x-2 flex">
+                <button onclick="navigateTo('menu')" class="nav-button bg-natal-ouro hover:bg-yellow-400 text-natal-vermelho">
+                    Menu
+                </button>
+                <button onclick="navigateTo('loja')" class="nav-button bg-natal-ouro hover:bg-yellow-400 text-natal-vermelho">
+                    NelNatal (Loja)
+                </button>
+                <button onclick="navigateTo('frases')" class="nav-button bg-natal-ouro hover:bg-yellow-400 text-natal-vermelho">
+                    Frases
+                </button>
+                <button onclick="navigateTo('curiosidades')" class="nav-button bg-natal-ouro hover:bg-yellow-400 text-natal-vermelho">
+                    Curiosidades
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- CONTAINER PRINCIPAL DO CONTEÚDO (SPA) -->
+    <!-- Adicionando um fallback de texto simples caso o JS falhe completamente -->
+    <main id="content-container" class="flex-grow p-4 sm:p-8 container mx-auto">
+        <div class="text-center p-10 text-xl text-gray-500">
+            Aguardando inicialização dos scripts de Natal...
+        </div>
+    </main>
+
+    <!-- MODAL PARA FEEDBACK (substitui alert()) -->
+    <div id="modal-feedback" class="fixed inset-0 bg-gray-900 bg-opacity-75 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white p-6 rounded-xl shadow-2xl max-w-sm w-full transform transition-all scale-95 opacity-0 duration-300" id="modal-box">
+            <h3 id="modal-title" class="text-xl font-bold mb-3 text-natal-vermelho">Sucesso!</h3>
+            <p id="modal-message" class="text-gray-700">Item adicionado ao seu carrinho.</p>
+            <button onclick="closeModal()" class="mt-5 w-full py-2 bg-natal-verde text-white font-semibold rounded-lg hover:bg-green-700 transition">
+                Entendi
+            </button>
+        </div>
+    </div>
+
+    <!-- FIREBASE E LÓGICA JAVASCRIPT -->
+    <script type="module">
+        // --- 1. CONFIGURAÇÃO FIREBASE E AUTENTICAÇÃO ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, collection, onSnapshot, query, getDocs, addDoc, serverTimestamp, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Variáveis globais do Canvas (MANDATÓRIO usar)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let app;
+        let db;
+        let auth;
+        let userId = 'anon-user';
+        let isAuthReady = false;
+
+        if (firebaseConfig) {
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                // 1.1. Autenticação
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        console.log("Usuário autenticado:", userId);
+                    } else {
+                        // Se não houver token, faz login anônimo
+                        if (initialAuthToken) {
+                            await signInWithCustomToken(auth, initialAuthToken);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    }
+                    isAuthReady = true;
+                    // Força a navegação inicial após a autenticação
+                    navigateTo(currentView); 
+                    // Inicializa a escuta de dados (ex: carrinho)
+                    setupRealtimeListeners();
+                });
+            } catch (error) {
+                console.error("Erro ao inicializar Firebase:", error);
+                // Se der erro aqui, pelo menos define isAuthReady como true
+                isAuthReady = true; 
+                navigateTo(currentView); // Tenta renderizar o Menu, que agora não terá persistência
+            }
+        } else {
+            console.warn("Configuração Firebase não encontrada. A persistência de dados estará desabilitada.");
+            isAuthReady = true;
+            navigateTo(currentView); 
+        }
+
+        // Função para escutar dados (ex: total do carrinho)
+        function setupRealtimeListeners() {
+            if (!db || !userId || !isAuthReady) return;
+
+            // Coleção privada do usuário para simular o carrinho
+            const cartRef = collection(db, `artifacts/${appId}/users/${userId}/carrinho`);
+            
+            onSnapshot(cartRef, (snapshot) => {
+                let totalItems = 0;
+                snapshot.forEach(doc => {
+                    const item = doc.data();
+                    totalItems += item.quantity || 1;
+                });
+                
+                // Simplesmente loga o total. Poderia atualizar um ícone de carrinho no layout.
+                console.log(`Itens no carrinho: ${totalItems}`);
+            }, (error) => {
+                console.error("Erro ao escutar o carrinho:", error);
+            });
+        }
+        
+        // --- 2. DADOS DA APLICAÇÃO ---
+
+        const productData = [
+            { id: 1, nome: "Panettone Clássico", tipo: "Frutas Cristalizadas", preco: 35.90, imagemUrl: "https://placehold.co/400x300/B82E37/FFFFFF?text=Panettone+Cl%C3%A1ssico" },
+            { id: 2, nome: "Chocottone Trufado", tipo: "Chocolate Belga", preco: 59.90, imagemUrl: "https://placehold.co/400x300/155737/FFFFFF?text=Chocottone+Trufado" },
+            { id: 3, nome: "Panettone Doce de Leite", tipo: "Caramelo e Doce de Leite", preco: 45.50, imagemUrl: "https://placehold.co/400x300/FFD700/B82E37?text=Panettone+Doce+Leite" },
+            { id: 4, nome: "Chocottone Brigadeiro", tipo: "Cobertura de Brigadeiro", preco: 52.00, imagemUrl: "https://placehold.co/400x300/B82E37/FFFFFF?text=Chocottone+Brigadeiro" },
+            { id: 5, nome: "Panettone Zero Açúcar", tipo: "Integral com Passas", preco: 41.90, imagemUrl: "https://placehold.co/400x300/155737/FFFFFF?text=Panettone+Zero+%C3%87%C3%BAcar" },
+            { id: 6, nome: "Chocottone com Avelã", tipo: "Creme de Avelã Premium", preco: 69.90, imagemUrl: "https://placehold.co/400x300/FFD700/B82E37?text=Chocottone+Avel%C3%A3" },
+            { id: 7, nome: "Panettone Salgado", tipo: "Queijo Parmesão e Ervas", preco: 48.00, imagemUrl: "https://placehold.co/400x300/B82E37/FFFFFF?text=Panettone+Salgado" },
+            { id: 8, nome: "Mini Chocottone", tipo: "Ideal para Presente", preco: 22.90, imagemUrl: "https://placehold.co/400x300/155737/FFFFFF?text=Mini+Chocottone" },
+        ];
+
+        const phrases = [
+            "Que a magia do Natal transforme seus sonhos em realidade.",
+            "O melhor presente de Natal é ter quem a gente ama por perto.",
+            "Que a paz e a esperança sejam os presentes que mais se destaquem em sua casa neste Natal.",
+            "Feliz Natal! Que a luz divina ilumine todos os seus caminhos.",
+            "Natal é tempo de união, partilha e reflexão. Boas Festas!",
+            "Que a alegria do espírito natalino permaneça em seu coração o ano inteiro.",
+            "A verdadeira essência do Natal é o amor.",
+            "Que o seu Natal seja recheado de felicidade e panetone!",
+            "Celebre a vida, celebre o amor, celebre o Natal.",
+            "Lembre-se: o espírito de Natal é você quem faz.",
+        ];
+
+        const curiosities = [
+            {
+                titulo: "Papai Noel nem sempre foi Vermelho!",
+                texto: "O Papai Noel só ganhou a cor vermelha e branca por causa de uma campanha publicitária de refrigerante nos anos 30. Antes, ele tinha várias cores, incluindo verde e azul!"
+            },
+            {
+                titulo: "O 'Tronco Caganer' da Espanha",
+                texto: "Na Catalunha (Espanha), eles têm um tronco de madeira chamado 'Caga Tió', que é 'alimentado' e, na véspera de Natal, 'defeca' presentes (doces) quando é batido com um bastão! Uma tradição hilária."
+            },
+            {
+                titulo: "A Origem do Peru",
+                texto: "O Peru de Natal nem sempre foi o prato principal. Em tempos medievais, dependendo da região, era comum servir cabeças de javali. O peru se popularizou por ser grande o suficiente para alimentar muitas pessoas."
+            },
+            {
+                titulo: "Jingle Bells não é de Natal",
+                texto: "A famosa música 'Jingle Bells' foi escrita originalmente para o Dia de Ação de Graças, em 1857, para celebrar corridas de trenó, e não para o Natal."
+            },
+            {
+                titulo: "A Velocidade do Trenó",
+                texto: "Para visitar todas as crianças do mundo em uma única noite, o Papai Noel teria que viajar a uma velocidade de cerca de 10 milhões de quilômetros por hora, parando por apenas 0,00002 segundos em cada casa."
+            },
+        ];
+
+        // --- 3. LÓGICA DE NAVEGAÇÃO E RENDERIZAÇÃO SPA ---
+
+        let currentView = 'menu';
+        const contentContainer = document.getElementById('content-container');
+
+        // Renderiza o template HTML de cada "página"
+        const templates = {
+            menu: () => `
+                <div class="text-center animate-slideIn">
+                    <div class="p-8 bg-white rounded-xl shadow-xl max-w-lg mx-auto border-4 border-natal-ouro/50">
+                        <h2 class="text-5xl font-extrabold text-natal-vermelho mb-6 tracking-wider">Bem-Vindo ao InfoNatal</h2>
+                        <p class="text-gray-600 mb-10 text-lg">Seu portal completo para as festas de fim de ano!</p>
+                        
+                        <!-- Botões de Navegação Principais -->
+                        <div class="space-y-4">
+                            <button onclick="navigateTo('loja')" class="w-full py-3 px-6 bg-natal-verde text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transition duration-300 transform hover:scale-[1.02]">
+                                🎁 NelNatal - A Loja Oficial de Panetones
+                            </button>
+                            <button onclick="navigateTo('frases')" class="w-full py-3 px-6 bg-natal-vermelho text-white font-bold rounded-xl shadow-lg hover:bg-red-700 transition duration-300 transform hover:scale-[1.02]">
+                                ✨ 10 Frases Mágicas de Natal
+                            </button>
+                            <button onclick="navigateTo('curiosidades')" class="w-full py-3 px-6 bg-natal-ouro text-natal-vermelho font-bold rounded-xl shadow-lg hover:bg-yellow-400 transition duration-300 transform hover:scale-[1.02]">
+                                🎅 Curiosidades Engraçadas do Natal
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `,
+            loja: () => {
+                const productCards = productData.map(p => `
+                    <div class="bg-white p-5 rounded-xl shadow-xl flex flex-col items-center text-center border-b-4 border-natal-vermelho transition duration-300 hover:shadow-2xl hover:scale-[1.01] hover:bg-natal-claro/50">
+                        <!-- COLOQUE A URL DA SUA IMAGEM DO PRODUTO AQUI (exemplo de Panettone) -->
+                        <img src="${p.imagemUrl}" alt="${p.nome}" class="w-full h-48 object-cover rounded-lg mb-4 shadow-md" onerror="this.onerror=null; this.src='https://placehold.co/400x300/808080/FFFFFF?text=FOTO+PANETTONE+AQUI';">
+                        
+                        <h3 class="text-xl font-bold text-natal-vermelho">${p.nome}</h3>
+                        <p class="text-sm text-gray-600 mb-3">${p.tipo}</p>
+                        <p class="text-3xl font-extrabold text-natal-verde my-2">R$ ${p.preco.toFixed(2).replace('.', ',')}</p>
+                        
+                        <button onclick="addToCart(${p.id}, '${p.nome}', ${p.preco.toFixed(2)})" class="mt-4 w-full py-2 bg-natal-ouro text-natal-vermelho font-semibold rounded-lg shadow-md hover:bg-yellow-400 transition transform active:scale-95">
+                            Comprar
+                        </button>
+                    </div>
+                `).join('');
+
+                return `
+                    <div class="animate-slideIn">
+                        <h2 class="text-4xl font-extrabold text-center text-natal-verde mb-8 border-b-4 border-natal-ouro pb-2">
+                            NelNatal
+                            <span class="block text-xl font-normal text-gray-600">A sua loja de delícias natalinas</span>
+                        </h2>
+                        
+                        <!-- Lista de Produtos (Grid Responsivo) -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                            ${productCards}
+                        </div>
+                        
+                        <div class="mt-8 text-center text-gray-500 text-sm">
+                           <!-- ID do Usuário para fins de colaboração/debug -->
+                           ID do Usuário: ${userId}
+                        </div>
+                    </div>
+                `;
+            },
+            frases: () => {
+                const phraseItems = phrases.map((f, index) => `
+                    <li class="p-4 bg-white rounded-lg shadow-md border-l-4 border-natal-vermelho transition duration-300 hover:bg-natal-claro">
+                        <span class="text-natal-ouro font-extrabold text-2xl mr-3">${index + 1}.</span>
+                        <p class="inline text-lg text-gray-700 font-serif italic">${f}</p>
+                    </li>
+                `).join('');
+
+                return `
+                    <div class="animate-slideIn max-w-3xl mx-auto">
+                        <h2 class="text-4xl font-extrabold text-center text-natal-vermelho mb-8 border-b-4 border-natal-verde pb-2">
+                            10 Frases Mágicas de Natal
+                        </h2>
+                        <ul class="space-y-4">
+                            ${phraseItems}
+                        </ul>
+                    </div>
+                `;
+            },
+            curiosidades: () => {
+                const curiosityItems = curiosities.map(c => `
+                    <div class="bg-white p-6 rounded-xl shadow-lg border-t-8 border-natal-ouro transition duration-300 hover:shadow-2xl">
+                        <h3 class="text-2xl font-bold text-natal-verde mb-3">${c.titulo}</h3>
+                        <p class="text-gray-700 leading-relaxed">${c.texto}</p>
+                    </div>
+                `).join('');
+
+                return `
+                    <div class="animate-slideIn max-w-4xl mx-auto">
+                        <h2 class="text-4xl font-extrabold text-center text-natal-verde mb-8 border-b-4 border-natal-vermelho pb-2">
+                            5 Curiosidades Engraçadas do Natal 🎅
+                        </h2>
+                        <div class="space-y-6">
+                            ${curiosityItems}
+                        </div>
+                    </div>
+                `;
+            }
+        };
+
+        // Função principal de navegação SPA
+        window.navigateTo = function(view) {
+            currentView = view;
+            
+            if (!isAuthReady) {
+                // Renderiza uma tela de carregamento que desaparece quando o Auth estiver pronto.
+                contentContainer.innerHTML = `
+                    <div class="text-center p-10">
+                        <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12 mb-4 mx-auto"></div>
+                        <p class="text-xl text-natal-vermelho">Carregando o Espírito Natalino...</p>
+                        <p class="text-sm text-gray-500 mt-2">Isso pode levar alguns instantes se o Firebase estiver inicializando.</p>
+                    </div>
+                    <style>.loader { border-t-gray-700 !important; animation: spin 1s linear infinite; } @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+                `;
+                return;
+            }
+
+            if (templates[view]) {
+                contentContainer.innerHTML = templates[view]();
+                window.scrollTo(0, 0); // Volta ao topo ao mudar de página
+            } else {
+                contentContainer.innerHTML = `<h2 class="text-2xl text-red-500 text-center">Página não encontrada: ${view}</h2>`;
+            }
+        }
+
+        // --- 4. LÓGICA DE INTERAÇÃO (Adicionar ao Carrinho c/ Firestore) ---
+
+        /**
+         * Simula a adição de um item ao carrinho usando o Firestore (persistência).
+         * @param {number} productId O ID do produto.
+         * @param {string} productName O nome do produto.
+         * @param {number} price O preço do produto.
+         */
+        window.addToCart = async function(productId, productName, price) {
+            if (!db || !userId) {
+                showModal("Erro", "O sistema de persistência não está ativo. Item não salvo.", "bg-red-500");
+                return;
+            }
+
+            const cartCollectionPath = `artifacts/${appId}/users/${userId}/carrinho`;
+            
+            try {
+                // Adiciona um novo documento à coleção 'carrinho' do usuário
+                await addDoc(collection(db, cartCollectionPath), {
+                    produtoId: productId,
+                    nome: productName,
+                    preco: price,
+                    quantity: 1,
+                    timestamp: serverTimestamp()
+                });
+
+                showModal("Item Adicionado!", `${productName} foi adicionado ao seu carrinho da NelNatal!`, "bg-natal-verde");
+
+            } catch (e) {
+                console.error("Erro ao adicionar documento ao carrinho:", e);
+                showModal("Erro ao Comprar", "Houve um problema ao salvar seu pedido. Tente novamente.", "bg-red-500");
+            }
+        };
+        
+        // --- 5. LÓGICA DO MODAL (substitui alert/confirm) ---
+
+        const modal = document.getElementById('modal-feedback');
+        const modalTitle = document.getElementById('modal-title');
+        const modalMessage = document.getElementById('modal-message');
+        const modalBox = document.getElementById('modal-box');
+
+        function showModal(title, message, colorClass) {
+            modalTitle.textContent = title;
+            modalMessage.textContent = message;
+            
+            // Estiliza a cor do título do modal
+            modalTitle.className = `text-xl font-bold mb-3 ${colorClass.replace('bg-', 'text-')}`;
+            
+            modal.classList.remove('hidden');
+            // Animação de entrada
+            setTimeout(() => {
+                modalBox.classList.remove('scale-95', 'opacity-0');
+                modalBox.classList.add('scale-100', 'opacity-100');
+            }, 50);
+        }
+
+        window.closeModal = function() {
+            // Animação de saída
+            modalBox.classList.remove('scale-100', 'opacity-100');
+            modalBox.classList.add('scale-95', 'opacity-0');
+            
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        };
+
+        // Inicia a aplicação na página do Menu imediatamente (ou mostra a tela de carregamento)
+        navigateTo('menu'); 
+
+    </script>
+</body>
+</html>
